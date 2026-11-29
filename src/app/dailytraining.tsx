@@ -4,6 +4,7 @@ import { useSQLiteContext } from "expo-sqlite";
 import { useEffect, useState } from "react";
 import {
     ActivityIndicator,
+    Alert,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -14,9 +15,8 @@ import {
 
 import { theme } from "../styles/theme";
 
-// exercises are pulled from the existing weekly plan rather than generated
-// again. Daily Training should only deal with displaying and tracking workouts,
-// not deciding which exercises the user has to perform.
+// exercises come from the weekly plan already saved in sqlite.
+// daily training handles logging, not generating another workout.
 type PlannedExercise = {
   id: number;
   day_index: number;
@@ -27,9 +27,61 @@ type PlannedExercise = {
   target_minutes: number | null;
 };
 
-// each exercise can have multiple sets with different rep counts.
-// storing an array under the exercise id keeps those sets grouped together
-type ExerciseInputs = Record<number, string[]>;
+// a rep count alone doesn't mean the user actually performed the set.
+// keeping completion separate prevents unfinished sets from counting as progress.
+type SetEntry = {
+  value: string;
+  completed: boolean;
+};
+
+// moved away from Record<number, string[]> because each set now needs
+// its own rep value and completion status, not just an array of numbers.
+type ExerciseInputs = Record<string, SetEntry>;
+
+// sqlite stores completion as 0 or 1 instead of a javascript boolean.
+type SavedSet = {
+  exercise_id: number;
+  set_number: number;
+  reps: number;
+  duration_minutes: number;
+  completed: number;
+};
+
+const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// using both the exercise id and set number avoids mixing up sets
+// belonging to the same exercise.
+function getSetKey(exerciseId: number, setNumber: number) {
+  return `${exerciseId}-${setNumber}`;
+}
+
+// storing local dates as YYYY-MM-DD makes workouts easier to identify in sqlite.
+// toISOString() uses utc, which could put late-night workouts on the wrong date.
+function formatDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+// the weekly plan only stores a day index, but workout history needs an actual date.
+// for now we're using the selected day of the current week.
+function getSelectedDate(dayIndex: number) {
+  const today = new Date();
+
+  // javascript starts on sunday (0), whereas our plan starts on monday (0).
+  // ex: sunday = 0, (0 + 6) % 7 = 6, so sunday becomes index 6.
+  const mondayIndex = (today.getDay() + 6) % 7;
+
+  const selectedDate = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() - mondayIndex + dayIndex
+  );
+
+  return formatDate(selectedDate);
+}
 
 export default function DailyTraining() {
   const db = useSQLiteContext();
@@ -38,26 +90,29 @@ export default function DailyTraining() {
   const [inputs, setInputs] = useState<ExerciseInputs>({});
   const [loading, setLoading] = useState(true);
 
-  // javascript/typescript starts the week on sunday (0), but our workout plan starts on monday (0)
-  // we add 6 and use modulo 7 to shift the indexes while keeping them between 0 and 6
-  // ex: sunday = 0, so (0 + 6) % 7 = 6, which correctly represents sunday in our workout plan
+  // saving prevents multiple submissions while sqlite is writing.
+  // saved is only for the visual confirmation, not the actual workout data.
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
   const today = new Date().getDay();
 
-  // changed dayIndex from a constant into state so users can switch between
-  // different workout days. It still defaults to the actual current day.
+  // dayIndex is state instead of a constant because players can select
+  // other weekdays. The current day is still the default.
   const [dayIndex, setDayIndex] = useState((today + 6) % 7);
 
-  // kept the weekday labels separate from the workout data since their
-  // positions already match the day_index values stored in sqlite
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const workoutDate = getSelectedDate(dayIndex);
 
   useEffect(() => {
+    // avoids updating the screen with results from an old database request
+    // after the player has already selected another day.
+    let active = true;
+
     async function loadExercises() {
       setLoading(true);
 
       try {
-        // the selected day controls the query now, rather than always using
-        // today's index. Switching days should show that day's saved plan.
+        // the selected weekday determines which exercises belong on screen.
         const savedExercises = await db.getAllAsync<PlannedExercise>(
           `SELECT *
            FROM planned_exercises
@@ -66,71 +121,304 @@ export default function DailyTraining() {
           [dayIndex]
         );
 
-        setExercises(savedExercises);
+        // planned_exercises holds the targets, workout_sets holds actual results.
+        // both are needed so previously completed workouts can be edited.
+        const savedSets = await db.getAllAsync<SavedSet>(
+          `SELECT
+             w.exercise_id,
+             w.set_number,
+             w.reps,
+             w.duration_minutes,
+             w.completed
+           FROM workout_sets w
+           JOIN planned_exercises p ON p.id = w.exercise_id
+           WHERE p.day_index = ?
+             AND w.workout_date = ?`,
+          [dayIndex, workoutDate]
+        );
 
-        // for now the target reps are used as the starting input value.
-        // this is convenient for adjusting sets, but it doesn't mean the
-        // workout was completed. We'll address that when saving is added.
         const initialInputs: ExerciseInputs = {};
 
+        // unlike the old version, inputs start empty.
+        // target reps will be placeholders, not falsely recorded repetitions.
         for (const exercise of savedExercises) {
-          initialInputs[exercise.id] = Array(
-            exercise.target_sets
-          ).fill(
-            exercise.target_reps !== null
-              ? String(exercise.target_reps)
-              : "0"
-          );
+          for (
+            let setNumber = 1;
+            setNumber <= exercise.target_sets;
+            setNumber++
+          ) {
+            initialInputs[getSetKey(exercise.id, setNumber)] = {
+              value: "",
+              completed: false,
+            };
+          }
         }
 
-        setInputs(initialInputs);
+        // saved results take priority over empty inputs.
+        // this also means switching weekdays won't erase recorded workouts.
+        for (const set of savedSets) {
+          const exercise = savedExercises.find(
+            (item) => item.id === set.exercise_id
+          );
+
+          if (!exercise) {
+            continue;
+          }
+
+          const key = getSetKey(set.exercise_id, set.set_number);
+
+          initialInputs[key] = {
+            value: String(
+              exercise.target_minutes !== null
+                ? set.duration_minutes
+                : set.reps
+            ),
+            completed: set.completed === 1,
+          };
+        }
+
+        if (active) {
+          setExercises(savedExercises);
+          setInputs(initialInputs);
+          setSaved(savedSets.length > 0);
+        }
       } catch (error) {
-        console.error("Could not load today's exercises:", error);
+        console.error("Could not load workout:", error);
+
+        if (active) {
+          Alert.alert("Error", "Could not load your workout.");
+        }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     }
 
     loadExercises();
-  }, [db, dayIndex]);
 
-  // inputs remain strings because TextInput expects a string value,
-  // even when the user is entering a number
-  const updateReps = (
+    return () => {
+      active = false;
+    };
+  }, [db, dayIndex, workoutDate]);
+
+  // textinput requires strings even though the entered values are numbers.
+  // only whole, nonnegative values are accepted for the current logging system.
+  const updateValue = (
     exerciseId: number,
-    setIndex: number,
+    setNumber: number,
     value: string
   ) => {
+    const key = getSetKey(exerciseId, setNumber);
+
+    if (value !== "" && !/^\d+$/.test(value)) {
+      return;
+    }
+
     setInputs((previous) => ({
       ...previous,
-      [exerciseId]: previous[exerciseId].map((reps, index) =>
-        index === setIndex ? value : reps
-      ),
+      [key]: {
+        ...previous[key],
+        value,
+      },
     }));
+
+    // an edited workout must be saved again before it counts as recorded
+    setSaved(false);
   };
 
-  // pressing + or - should be faster than opening the keyboard at the gym.
-  // Number() converts the stored string before doing arithmetic, and Math.max
-  // prevents the result from dropping below zero.
-  // only the chosen set changes, not every set in that exercise
-  const changeReps = (
+  // + and - are quicker than opening the keyboard during training.
+  // Math.max keeps the value from dropping below zero.
+  const changeValue = (
     exerciseId: number,
-    setIndex: number,
+    setNumber: number,
     amount: number
   ) => {
+    const key = getSetKey(exerciseId, setNumber);
+
+    setInputs((previous) => {
+      const current = previous[key];
+
+      return {
+        ...previous,
+        [key]: {
+          ...current,
+          value: String(
+            Math.max(0, (Number(current?.value) || 0) + amount)
+          ),
+        },
+      };
+    });
+
+    setSaved(false);
+  };
+
+  // marking a set done is an explicit confirmation that it was performed.
+  // entering reps by itself won't award xp later.
+  const toggleCompleted = (
+    exerciseId: number,
+    setNumber: number
+  ) => {
+    const key = getSetKey(exerciseId, setNumber);
+
     setInputs((previous) => ({
       ...previous,
-      [exerciseId]: previous[exerciseId].map((reps, index) =>
-        index === setIndex
-          ? String(Math.max(0, (Number(reps) || 0) + amount))
-          : reps
-      ),
+      [key]: {
+        ...previous[key],
+        completed: !previous[key]?.completed,
+      },
     }));
+
+    setSaved(false);
+  };
+
+  const saveWorkout = async () => {
+    if (saving) {
+      return;
+    }
+
+    const completedSets: {
+      exercise: PlannedExercise;
+      setNumber: number;
+      value: number;
+    }[] = [];
+
+    // only confirmed sets are collected for sqlite.
+    // unfinished sets should never count toward workout completion or xp.
+    for (const exercise of exercises) {
+      for (
+        let setNumber = 1;
+        setNumber <= exercise.target_sets;
+        setNumber++
+      ) {
+        const entry = inputs[getSetKey(exercise.id, setNumber)];
+
+        if (!entry?.completed) {
+          continue;
+        }
+
+        const value = Number(entry.value);
+
+        // prevent blank, invalid, or zero-value completed sets.
+        // this also keeps bad numbers out of the workout database.
+        if (
+          entry.value.trim() === "" ||
+          !Number.isSafeInteger(value) ||
+          value <= 0
+        ) {
+          Alert.alert(
+            "Invalid Entry",
+            `Enter a valid number for ${exercise.exercise_name}, set ${setNumber}.`
+          );
+          return;
+        }
+
+        completedSets.push({
+          exercise,
+          setNumber,
+          value,
+        });
+      }
+    }
+
+    // don't allow an empty workout to be submitted as completed.
+    if (completedSets.length === 0) {
+      Alert.alert(
+        "No Completed Sets",
+        "Mark at least one set as done before saving."
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      // the transaction groups the changes together so a failed save
+      // doesn't leave a workout with only part of its records updated.
+      await db.withTransactionAsync(async () => {
+
+        // old results for this date are replaced instead of added again.
+        // important later: editing 10 reps to 12 should not award xp twice.
+        for (const exercise of exercises) {
+          await db.runAsync(
+            `DELETE FROM workout_sets
+             WHERE exercise_id = ?
+               AND workout_date = ?`,
+            [exercise.id, workoutDate]
+          );
+        }
+
+        for (const set of completedSets) {
+          const isTimed = set.exercise.target_minutes !== null;
+
+          // the same table supports reps and duration.
+          // unused measurements stay at zero rather than mixing their units.
+          await db.runAsync(
+            `INSERT INTO workout_sets
+             (exercise_id, workout_date, set_number,
+              reps, weight, duration_minutes, completed)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+              set.exercise.id,
+              workoutDate,
+              set.setNumber,
+              isTimed ? 0 : set.value,
+              0,
+              isTimed ? set.value : 0,
+              1,
+            ]
+          );
+        }
+
+        // partial workouts are still saved, but consistency should only
+        // increase when every planned set for the day is complete.
+        const totalPlannedSets = exercises.reduce(
+          (total, exercise) => total + exercise.target_sets,
+          0
+        );
+
+        if (completedSets.length === totalPlannedSets) {
+          // using the date as the primary key prevents multiple
+          // completion records from being created for the same day.
+          await db.runAsync(
+            `INSERT INTO workout_days (workout_date, completed_at)
+             VALUES (?, ?)
+             ON CONFLICT(workout_date)
+             DO UPDATE SET completed_at = excluded.completed_at`,
+            [workoutDate, new Date().toISOString()]
+          );
+        } else {
+          // if a previously completed workout is edited into a partial one,
+          // the day should no longer count as fully completed.
+          await db.runAsync(
+            `DELETE FROM workout_days WHERE workout_date = ?`,
+            [workoutDate]
+          );
+        }
+      });
+
+      setSaved(true);
+
+      // show success only after sqlite has finished writing.
+      Alert.alert(
+        "Workout Saved!",
+        `${completedSets.length} completed sets were recorded successfully.`
+      );
+    } catch (error) {
+      console.error("Failed to save workout:", error);
+
+      Alert.alert(
+        "Save Failed",
+        "Your workout could not be saved. Please try again."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (loading) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.container, styles.loadingContainer]}>
         <ActivityIndicator color={theme.gold} />
       </View>
     );
@@ -141,13 +429,11 @@ export default function DailyTraining() {
       style={styles.container}
       contentContainerStyle={styles.content}
     >
-      {/* the profile shortcut belongs in the header so it stays easy to find
-          without taking up a full button at the bottom of the workout */}
+      {/* profile stays in the header instead of taking up space below the workout */}
       <View style={styles.headerRow}>
-        <Text style={styles.title}>
-          Daily Training
-        </Text>
+        <Text style={styles.title}>Daily Training</Text>
 
+        {/* P1 is a placeholder until the selected character can be shown here */}
         <Pressable
           style={({ pressed }) => [
             styles.profileButton,
@@ -155,125 +441,176 @@ export default function DailyTraining() {
           ]}
           onPress={() => router.push("/characterprofile")}
         >
-          <Text style={styles.profileIcon}>
-            P1
-          </Text>
+          <Text style={styles.profileIcon}>P1</Text>
         </Pressable>
       </View>
 
       <Text style={styles.subtitle}>
-        Complete your exercises to progress through your adventure.
+        Record your training to progress.
       </Text>
 
-      {/* allowing weekday selection makes it easier to inspect the full
-          workout schedule and train on a different day when needed */}
+      {/* weekday indexes already match the order used in planned_exercises */}
       <View style={styles.daySelector}>
         {days.map((day, index) => (
           <Pressable
             key={day}
-            onPress={() => setDayIndex(index)}
+            onPress={() => {
+              setSaved(false);
+              setDayIndex(index);
+            }}
             style={[
               styles.dayButton,
               dayIndex === index && styles.selectedDay,
             ]}
           >
-            <Text style={styles.dayText}>
-              {day}
-            </Text>
+            <Text style={styles.dayText}>{day}</Text>
           </Pressable>
         ))}
       </View>
 
-      {/* no exercises is treated as a rest day since rest days were already
-          part of the weekly plan generated during onboarding */}
+      {/* showing the actual date makes it clear which workout is being logged */}
+      <Text style={styles.dateText}>
+        {workoutDate}
+      </Text>
+
+      {/* rest days are part of the generated schedule, not missing workouts */}
       {exercises.length === 0 ? (
         <View style={styles.exerciseCard}>
-          <Text style={styles.exerciseName}>
-            Rest Day
-          </Text>
+          <Text style={styles.exerciseName}>Rest Day</Text>
 
           <Text style={styles.exerciseDetails}>
             No exercises are scheduled for this day.
           </Text>
         </View>
       ) : (
-        exercises.map((exercise) => (
-          <View
-            key={exercise.id}
-            style={styles.exerciseCard}
+        <>
+          {exercises.map((exercise) => (
+            <View key={exercise.id} style={styles.exerciseCard}>
+              {/* the category will determine which character attribute earns xp */}
+              <Text style={styles.category}>
+                {exercise.category}
+              </Text>
+
+              <Text style={styles.exerciseName}>
+                {exercise.exercise_name}
+              </Text>
+
+              {/* rep-based and timed exercises share the same plan structure.
+                  unicode escapes avoid vscode's non-ascii character warning. */}
+              <Text style={styles.exerciseDetails}>
+                Target: {exercise.target_sets} sets {"\u00D7"}{" "}
+                {exercise.target_minutes !== null
+                  ? `${exercise.target_minutes} minutes`
+                  : `${exercise.target_reps} reps`}
+              </Text>
+
+              {/* sets are generated from target_sets rather than the input array.
+                  this also handles days that have no recorded results yet. */}
+              {Array.from(
+                { length: exercise.target_sets },
+                (_, index) => {
+                  const setNumber = index + 1;
+                  const key = getSetKey(exercise.id, setNumber);
+
+                  const entry = inputs[key] ?? {
+                    value: "",
+                    completed: false,
+                  };
+
+                  const isTimed = exercise.target_minutes !== null;
+
+                  return (
+                    <View key={setNumber} style={styles.setRow}>
+                      <Text style={styles.setLabel}>
+                        Set {setNumber}
+                      </Text>
+
+                      <Pressable
+                        style={styles.adjustButton}
+                        onPress={() =>
+                          changeValue(exercise.id, setNumber, -1)
+                        }
+                      >
+                        <Text style={styles.adjustText}>
+                          {"\u2212"}
+                        </Text>
+                      </Pressable>
+
+                      {/* target numbers are placeholders, not completed results.
+                          actual values only appear after entry or loading from sqlite. */}
+                      <TextInput
+                        style={styles.input}
+                        value={entry.value}
+                        placeholder={
+                          isTimed
+                            ? String(exercise.target_minutes ?? "")
+                            : String(exercise.target_reps ?? "")
+                        }
+                        placeholderTextColor={theme.goldDark}
+                        keyboardType="number-pad"
+                        onChangeText={(value) =>
+                          updateValue(exercise.id, setNumber, value)
+                        }
+                      />
+
+                      <Pressable
+                        style={styles.adjustButton}
+                        onPress={() =>
+                          changeValue(exercise.id, setNumber, 1)
+                        }
+                      >
+                        <Text style={styles.adjustText}>+</Text>
+                      </Pressable>
+
+                      <Text style={styles.inputLabel}>
+                        {isTimed ? "min" : "reps"}
+                      </Text>
+
+                      {/* done confirms the set was performed.
+                          it's separate from saving because inputs can still be edited. */}
+                      <Pressable
+                        style={[
+                          styles.doneButton,
+                          entry.completed && styles.doneButtonSelected,
+                        ]}
+                        onPress={() =>
+                          toggleCompleted(exercise.id, setNumber)
+                        }
+                      >
+                        <Text style={styles.doneText}>
+                          {entry.completed ? "\u2713" : "Done"}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                }
+              )}
+            </View>
+          ))}
+
+          {/* saving is deliberate instead of writing on every button press.
+              this keeps temporary changes separate from recorded progress. */}
+          <Pressable
+            disabled={saving}
+            style={({ pressed }) => [
+              styles.saveButton,
+              {
+                opacity: saving ? 0.5 : pressed ? 0.7 : 1,
+              },
+            ]}
+            onPress={saveWorkout}
           >
-            {/* categories will eventually determine which character skill
-                receives xp when the workout is actally completed */}
-            <Text style={styles.category}>
-              {exercise.category}
+            <Text style={styles.saveButtonText}>
+              {saving ? "SAVING..." : "SAVE WORKOUT"}
             </Text>
+          </Pressable>
 
-            <Text style={styles.exerciseName}>
-              {exercise.exercise_name}
+          {saved && (
+            <Text style={styles.savedText}>
+              {"\u2713"} Workout saved to Database
             </Text>
-
-            {/* the plan has both rep-based and timed exercises, so the
-                displayed target depends on which value is available. Also Note: for x and - the compiler was giving some errors so I searched for their
-                true ASCII representations and used {} for concatenation of them with \line*/}
-            <Text style={styles.exerciseDetails}>
-              {exercise.target_sets} sets {"\u00D7"}{" "}
-              {exercise.target_reps !== null
-                ? `${exercise.target_reps} reps`
-                : `${exercise.target_minutes} minutes`}
-            </Text>
-
-            {inputs[exercise.id]?.map((reps, index) => (
-              <View
-                key={index}
-                style={styles.setRow}
-              >
-                <Text style={styles.setLabel}>
-                  Set {index + 1}
-                </Text>
-
-                {/* decrease the selected set without requiring keyboard input */}
-                <Pressable
-                  style={styles.adjustButton}
-                  onPress={() =>
-                    changeReps(exercise.id, index, -1)
-                  }
-                >
-                  <Text style={styles.adjustText}>
-                    {"\u2212"}
-                  </Text>
-                </Pressable>
-
-                {/* manual entry stays available since someone might do
-                     significantly more or fewer reps than planned */}
-                <TextInput
-                  style={styles.input}
-                  value={reps}
-                  keyboardType="number-pad"
-                  onChangeText={(value) =>
-                    updateReps(exercise.id, index, value)
-                  }
-                />
-
-                {/* passing +1 and -1 into the same function avoids
-                    maintaining two nearly identical pieces of logic */}
-                <Pressable
-                  style={styles.adjustButton}
-                  onPress={() =>
-                    changeReps(exercise.id, index, 1)
-                  }
-                >
-                  <Text style={styles.adjustText}>
-                    +
-                  </Text>
-                </Pressable>
-
-                <Text style={styles.inputLabel}>
-                  reps
-                </Text>
-              </View>
-            ))}
-          </View>
-        ))
+          )}
+        </>
       )}
     </ScrollView>
   );
@@ -285,8 +622,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.black,
   },
 
-  // scrolling is still necessary because the number of workout cards
-  // and sets depends on the user's generated plan
+  loadingContainer: {
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  // scrollview handles different numbers of exercises and sets.
   content: {
     padding: 24,
     paddingTop: 60,
@@ -294,7 +635,6 @@ const styles = StyleSheet.create({
     gap: 16,
   },
 
-  // the header now holds both the title and the character shortcut
   headerRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -308,9 +648,8 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
 
-  // a circular shortcut fits the RPG profile design better than the old
-  // button similar in style to the other buttons in the app. P1 is a placeholder for the character icon which could be a future link to the glb character files
-  // in the character selector (attached in assets)
+  // a small circular shortcut fits better than the original full-width button.
+  // eventually P1 could be replaced with a portrait of the selected character.
   profileButton: {
     width: 52,
     height: 52,
@@ -335,8 +674,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
-  // seven equal-sized buttons keep weekday selection compact.
-  //  selectedDay highlights the currently active index.
+  // all seven days share the same width, with the selected day highlighted.
   daySelector: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -363,8 +701,13 @@ const styles = StyleSheet.create({
     color: theme.parchment,
   },
 
-  // exercises stay grouped in separate panels rather than mixing all
-  // set inputs together, especially on days with multiple exercises
+  dateText: {
+    fontFamily: "Inter_400Regular",
+    fontSize: 13,
+    color: theme.gold,
+  },
+
+  // exercise cards keep each movement and its sets visually grouped.
   exerciseCard: {
     backgroundColor: theme.panel,
     padding: 20,
@@ -391,7 +734,7 @@ const styles = StyleSheet.create({
     color: theme.parchment,
   },
 
-  // reduced spacing to fit the extra + and - controls alongside the input
+  // controls are more compact now that each row also has a done button.
   setRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -409,8 +752,8 @@ const styles = StyleSheet.create({
     backgroundColor: theme.stone,
     borderWidth: 1,
     borderColor: theme.goldDark,
-    width: 38,
-    height: 42,
+    width: 30,
+    height: 40,
     justifyContent: "center",
     alignItems: "center",
   },
@@ -426,15 +769,60 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.goldDark,
     color: theme.parchment,
-    fontSize: 17,
+    fontSize: 16,
     padding: 8,
-    width: 65,
+    width: 52,
     textAlign: "center",
   },
 
   inputLabel: {
     fontFamily: "Inter_400Regular",
-    fontSize: 13,
+    fontSize: 12,
     color: theme.gold,
+    width: 30,
+  },
+
+  doneButton: {
+    flex: 1,
+    backgroundColor: theme.stone,
+    borderWidth: 1,
+    borderColor: theme.goldDark,
+    height: 40,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+
+  doneButtonSelected: {
+    backgroundColor: theme.button,
+    borderColor: theme.gold,
+  },
+
+  doneText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 12,
+    color: theme.parchment,
+  },
+
+  // matches the existing rpg buttons without needing another screen.
+  saveButton: {
+    backgroundColor: theme.button,
+    borderWidth: 2,
+    borderColor: theme.gold,
+    paddingVertical: 18,
+    alignItems: "center",
+    marginTop: 10,
+  },
+
+  saveButtonText: {
+    fontFamily: "MedievalSharp_400Regular",
+    fontSize: 20,
+    color: theme.parchment,
+  },
+
+  savedText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 14,
+    color: theme.gold,
+    textAlign: "center",
   },
 });
