@@ -117,6 +117,65 @@ export default function Plan() {
 
         setPlan(detailedPlan);
 
+        // check whether a weekly plan has already been saved so we don't insert duplicates
+        const existingPlan = await db.getFirstAsync<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM planned_exercises"
+        );
+
+        // only save the generated plan if the database doesn't already have one
+        if (existingPlan?.count === 0) {
+          await db.withTransactionAsync(async () => {
+
+            // go through each day of the generated weekly plan
+            for (let dayIndex = 0; dayIndex < detailedPlan.length; dayIndex++) {
+              const day = detailedPlan[dayIndex];
+
+              // rest days don't have exercises, so there's nothing to save
+              if (day.isRest) {
+                continue;
+              }
+
+              // each exercise gets its own row so we can track it individually later
+              for (const exercise of day.exercises) {
+
+                // use the movement type to assign an rpg skill category
+                const category =
+                  exercise.movement === "push" || exercise.movement === "pull"
+                    ? "Upper Body"
+                    : exercise.movement === "squat" || exercise.movement === "hinge"
+                      ? "Lower Body"
+                      : exercise.movement === "core"
+                        ? "Core"
+                        : exercise.movement === "mobility"
+                          ? "Mobility"
+                          : exercise.movement === "cardio"
+                            ? "Endurance"
+                            : "Other";
+
+                // save the exercise and its targets to sqlite
+                await db.runAsync(
+                  `INSERT INTO planned_exercises
+                  (day_index, exercise_name, category, target_sets, target_reps, target_minutes)
+                  VALUES (?, ?, ?, ?, ?, ?)`,
+                  [
+                    dayIndex,
+                    exercise.name,
+                    category,
+                    exercise.sets ?? 1,
+                    exercise.reps ?? null,
+                    exercise.durationMinutes ?? null,
+                  ]
+                );
+              }
+            }
+          });
+
+          console.log("Weekly workout plan saved successfully!");
+        }
+        const savedExercises = await db.getAllAsync(
+          "SELECT * FROM planned_exercises ORDER BY day_index"
+        );
+        console.log("Saved exercises:", savedExercises);
       } catch (err) {
         console.error(err);
         setError("Could not load your workout plan.");
@@ -249,8 +308,8 @@ export default function Plan() {
             marginTop: 20,
           },
         ]}
-        // onPress={() => router.push("/story")}
-        onPress={() => router.push("/characterselector")}
+        onPress={() => router.push("/story")}
+        
       >
         <Text style={globalStyles.rpgButtonText}>
           BEGIN STORY →

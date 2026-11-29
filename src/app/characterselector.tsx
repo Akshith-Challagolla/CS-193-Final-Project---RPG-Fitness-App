@@ -9,9 +9,9 @@ import {
   View,
 } from "react-native";
 
+import { router } from "expo-router";
 import { characters } from "../data/characterData";
 import { theme } from "../styles/theme";
-
 export default function CharacterSelector() {
   // Current selected race
   const [characterIndex, setCharacterIndex] = useState(0);
@@ -148,7 +148,7 @@ export default function CharacterSelector() {
           </>
         ) : (
           <Text style={styles.description}>
-            Appearance customization coming soon.
+            No Customization for these yet
           </Text>
         )}
       </View>
@@ -156,11 +156,11 @@ export default function CharacterSelector() {
       {/* Continue to the next stage */}
       <Pressable
         style={styles.continueButton}
-        onPress={() => {
+        onPress={() => router.replace('/dailytraining')}
           // Future ref: save the selected race and slider values.
           // Then navigate to the next character creation step here. For now, we go to next app screen
-          
-        }}
+
+        
       >
         <Text style={styles.continueText}>
           CONTINUE

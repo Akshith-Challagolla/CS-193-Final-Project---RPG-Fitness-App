@@ -72,7 +72,7 @@ export default function Index() {
             <Pressable
             onHoverIn={() => setHovered(true)}
             onHoverOut={() => setHovered(false)}
-            onPress={() => router.replace('/story')}
+            onPress={() => router.replace('/dailytraining')}
             style={({ pressed }) => [
                 styles.rpgButton,
                 {
@@ -83,7 +83,7 @@ export default function Index() {
             >
             <View style={styles.buttonInner}>
                 <Text style={styles.rpgButtonText}>
-                FASTRACK TO STORY
+                FASTRACK TO DAILY TRAINING
                 </Text>
             </View>
 
