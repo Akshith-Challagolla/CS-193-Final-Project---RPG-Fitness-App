@@ -249,7 +249,8 @@ export default function Plan() {
             marginTop: 20,
           },
         ]}
-        onPress={() => router.push("/story")}
+        // onPress={() => router.push("/story")}
+        onPress={() => router.push("/characterselector")}
       >
         <Text style={globalStyles.rpgButtonText}>
           BEGIN STORY →
