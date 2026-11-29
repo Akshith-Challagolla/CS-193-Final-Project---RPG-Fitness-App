@@ -4,30 +4,99 @@
 //each of the 6 skills. (Remove c later)
 
 import { router } from "expo-router";
+import { useSQLiteContext } from "expo-sqlite";
+import { useCallback, useState } from "react";
 import {
   Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  View,
+  View
 } from "react-native";
-
 import { theme } from "../styles/theme";
+import {
+  calculateCharacterProgress,
+  type CharacterProgress
+} from "../utils/progression";
 
-// these are the six skills that will receive xp from completed workouts
-const skills = [
-  "Upper Body",
-  "Lower Body",
-  "Endurance",
-  "Consistency",
-  "Core",
-  "Mobility",
-];
+// these are the six skills that will receive xp from completed workouts, can replace with what we have in progression.ts
+// const skills = [
+//   "Upper Body",
+//   "Lower Body",
+//   "Endurance",
+//   "Consistency",
+//   "Core",
+//   "Mobility",
+// ];
+
 
 
 export default function CharacterProfile() {
+  const db = useSQLiteContext();
+
+  //Null - we don't load any workouts yet, progress contains all 6 so include
+  const [progress, setProgress] = useState<CharacterProgress | null>(null);
+  //need to track whether data is being recieved (loading)
+  const [loading, setLoading] = useState(true);
+  //error if we have a false usestate. on the user end we want to keep a lot of the errors under the hood 
+  //and this is generally good app practice for handling false cases
+  const [error, setError] = useState(false);
+  
+  // useFocusEffect instead of useEffect since character stats need to update
+  // each time someone returns from daily training after saving their workout and useCallback keeps the function from being recreated unless db changes.
+  useFocusEffect(
+    useCallback(() => {
+
+      // if the player leaves the profile before sqlite finishes loading,
+      // active prevents the old results from updating a screen that's no longer focused
+      let active = true;
+
+      async function loadProgress() {
+        // start with loading as enabled and then clear any previous errors - load, then we iterate
+        setLoading(true);
+        setError(false);
+        try {
+          // progression.ts calculates all six skills, quest xp, and perk points
+          // and so there's no reason to repeat any of those calculations in this function.
+          // error handling with try catch (as before I like to do a Console log statement in case any resources don't load)
+          const result = await calculateCharacterProgress(db);
+          
+          if (active) {
+            setProgress(result);
+          }
+        } catch (err) {
+          console.error("Could not load character progress:", err);
+
+          // failing to retrieve stats is different from having zero xp.
+          //
+          if (active) {
+            setProgress(null);
+            setError(true);
+          }
+        } finally {
+          // the loading should stop whether sqlite succeeds or fails..
+          if (active) {
+            setLoading(false);
+          }
+        }
+      }
+
+      // defining an async function doesn't execute it, so call it here.
+      // the focus effect itself can be cleaned up without being async
+      loadProgress();
+
+      // any cleanup runs when the player navigates away or the effect changes.
+      //unfinished database requests can finish, but their result gets ignored.
+      return () => {
+        active = false;
+      };
+      
+    }, [db])
+
+  );
   return (
+
     <View style={styles.container}>
 
       {/* using a regular image instead of ImageBackground since it was deprecated in react native.
