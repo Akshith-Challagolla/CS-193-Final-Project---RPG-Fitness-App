@@ -2,8 +2,10 @@
 //ImageBackground is deprecated and didn't work previously (WARNING MSG)
 //circular button with return page navigation. skill chart of all 6 skills in column format, quest line, and progress perk points that can be earned by leveling up
 //each of the 6 skills. (Remove c later)
+//Additionally: Wanted to incorporate error handling. Faced a lot of issues before where the app was loading/waiting on resources and sometimes crashed so for 
+//testing I added some temp error handling that could be implemented but isn't at all part of the MVP
 
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useSQLiteContext } from "expo-sqlite";
 import { useCallback, useState } from "react";
 import {
@@ -37,25 +39,16 @@ export default function CharacterProfile() {
 
   //Null - we don't load any workouts yet, progress contains all 6 so include
   const [progress, setProgress] = useState<CharacterProgress | null>(null);
-  //need to track whether data is being recieved (loading)
-  const [loading, setLoading] = useState(true);
-  //error if we have a false usestate. on the user end we want to keep a lot of the errors under the hood 
-  //and this is generally good app practice for handling false cases
-  const [error, setError] = useState(false);
   
   // useFocusEffect instead of useEffect since character stats need to update
   // each time someone returns from daily training after saving their workout and useCallback keeps the function from being recreated unless db changes.
   useFocusEffect(
     useCallback(() => {
-
       // if the player leaves the profile before sqlite finishes loading,
       // active prevents the old results from updating a screen that's no longer focused
       let active = true;
 
       async function loadProgress() {
-        // start with loading as enabled and then clear any previous errors - load, then we iterate
-        setLoading(true);
-        setError(false);
         try {
           // progression.ts calculates all six skills, quest xp, and perk points
           // and so there's no reason to repeat any of those calculations in this function.
@@ -67,19 +60,7 @@ export default function CharacterProfile() {
           }
         } catch (err) {
           console.error("Could not load character progress:", err);
-
-          // failing to retrieve stats is different from having zero xp.
-          //
-          if (active) {
-            setProgress(null);
-            setError(true);
-          }
-        } finally {
-          // the loading should stop whether sqlite succeeds or fails..
-          if (active) {
-            setLoading(false);
-          }
-        }
+        } 
       }
 
       // defining an async function doesn't execute it, so call it here.
