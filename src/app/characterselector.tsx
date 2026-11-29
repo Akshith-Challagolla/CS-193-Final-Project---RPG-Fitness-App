@@ -105,7 +105,10 @@ export default function CharacterSelector() {
         </Pressable>
       </View>
 
-      {/* Customization: Vanara only for now */}
+      {/* Customization: Vanara only for now. I made this design decision because selecting individual vertex groups and changing them took too much time, I decided to just do one character
+       and then come back when I got more time. Like Skyrim, each character's face and body can be customized. I did some experimentation with face markings but the TexturePaint
+       in blender was really finnicky so I decided to scrap it and narrow the scope.*/}
+
       <View style={styles.customization}>
         <Text style={styles.sectionTitle}>
           APPEARANCE
@@ -154,8 +157,9 @@ export default function CharacterSelector() {
       <Pressable
         style={styles.continueButton}
         onPress={() => {
-          // Later: save the selected race and slider values.
-          // Then navigate to the next character creation step.
+          // Future ref: save the selected race and slider values.
+          // Then navigate to the next character creation step here. For now, we go to next app screen
+          
         }}
       >
         <Text style={styles.continueText}>
