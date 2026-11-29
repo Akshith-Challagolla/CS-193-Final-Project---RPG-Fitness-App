@@ -19,6 +19,7 @@ import {
 import { theme } from "../styles/theme";
 import {
   calculateCharacterProgress,
+  XP_PER_LEVEL,
   type CharacterProgress
 } from "../utils/progression";
 
@@ -74,8 +75,12 @@ export default function CharacterProfile() {
       };
       
     }, [db])
-
   );
+  // no point showing the player stats before their values are retrieved.
+  // not an alternative for some type of loading screen
+  if (!progress) {
+    return null;
+  }
   return (
 
     <View style={styles.container}>
@@ -130,7 +135,7 @@ export default function CharacterProfile() {
           <Text style={styles.playerName}>Player 1</Text>
 
           <Text style={styles.playerLevel}>
-            Level 1
+            Level {progress.characterLevel}
           </Text>
         </View>
 
@@ -141,11 +146,12 @@ export default function CharacterProfile() {
           <Text style={styles.sectionTitle}>Quest Progress</Text>
 
           <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: "0%" }]} />
+            <View style={[styles.progressFill, { width: `${progress.questProgress}%` }]} />
           </View>
 
           <Text style={styles.progressText}>
-            0 / 100 XP
+            {/* 0 / 100 XP */}
+            {progress.questXP} / {XP_PER_LEVEL} XP
           </Text>
         </View>
 
@@ -154,7 +160,7 @@ export default function CharacterProfile() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Perk Points</Text>
 
-          <Text style={styles.perkCount}>0</Text>
+          <Text style={styles.perkCount}>{progress.availablePerkPoints}</Text>
         </View>
 
         {/* attributes are separated by exercise category so training different
@@ -164,26 +170,28 @@ export default function CharacterProfile() {
 
           {/* the same layout is reused for all six skills rather than creating
               individual components for each. Eventually each will have its own xp */}
-          {skills.map((skill) => (
-            <View key={skill} style={styles.skillContainer}>
+          {progress.skills.map((skill) => (
+            <View key={skill.name} style={styles.skillContainer}>
               <View style={styles.skillHeader}>
                 <Text style={styles.skillName}>
-                  {skill}
+                  {skill.name}
                 </Text>
 
                 <Text style={styles.skillLevel}>
-                  Lv. 0
+                  {/* Lv. 0 */}
+                  Lvl. {skill.level}
                 </Text>
               </View>
 
               {/* xp bars will fill based on the saved sets assigned to each skill.
                   using percentages should let us update progress without changing the layout */}
               <View style={styles.progressTrack}>
-                <View style={[styles.progressFill,{ width: "0%" }]} />
+                <View style={[styles.progressFill,{ width: `${skill.progress}%` }]} />
               </View>
 
               <Text style={styles.skillXP}>
-                0 / 100 XP
+                {/* 0 / 100 XP */}
+                {skill.currentXP} / {XP_PER_LEVEL} XP
               </Text>
             </View>
           ))}
