@@ -1,104 +1,97 @@
 
- //Remove globalStyles from styles/global
+// Remove globalStyles from styles/global
 import { theme } from "@/styles/theme";
-import { useRouter } from 'expo-router';
+import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 export default function Index() {
-    //Initialize router using useRouter
-    const router = useRouter();
-    // Button hover state
-    const [hovered, setHovered] = useState(false);
+  // Initialize router using useRouter
+  const router = useRouter();
 
-    return (
-      <View style={styles.background}>
-        <Image
-          source={require("../assets/intro/background-intro.png")}
-          style={styles.backgroundImage}
-          resizeMode="cover"
+  // Button hover state
+  const [hovered, setHovered] = useState(false);
+
+  return (
+    <View style={styles.background}>
+      <Image
+        source={require("../assets/intro/background-intro.png")}
+        style={styles.backgroundImage}
+        resizeMode="cover"
       />
-        <View style={styles.overlay}>
 
-          <View style = {styles.titleBox}>
-                {/* Main RPG title */}
-              <Text style={styles.rpgTitle}>
-                WELCOME TO{"\n"} ✧YUVA✧
-              </Text>
+      <View style={styles.overlay}>
+        <View style={styles.titleBox}>
+          {/* Main RPG title */}
+          <Text style={styles.rpgTitle}>
+            WELCOME TO{"\n"} ✧YUVA✧
+          </Text>
 
-              <Text style={styles.storySubtitle}>
-                Start your next adventure and level up your habits.
-              </Text>
+          <Text style={styles.storySubtitle}>
+            Start your next adventure and level up your habits.
+          </Text>
+        </View>
+
+        {/* Animated chakra divider */}
+        <View style={styles.dividerRow}>
+          <View style={styles.dividerLine} />
+          <View style={styles.dividerLine} />
+        </View>
+
+        {/* We want to add interactability for the button */}
+        <Pressable
+          onHoverIn={() => setHovered(true)}
+          onHoverOut={() => setHovered(false)}
+          onPress={() => router.replace("/onboarding")}
+          style={({ pressed }) => [
+            styles.rpgButton,
+            {
+              opacity: pressed ? 0.65 : hovered ? 0.8 : 1,
+              transform: [{ scale: pressed ? 0.96 : 1 }],
+            },
+          ]}
+        >
+          <View style={styles.buttonInner}>
+            <Text style={styles.rpgButtonText}>
+              BEGIN JOURNEY
+            </Text>
           </View>
 
-            
+          {/* gold corners */}
+          <View style={[styles.corner, styles.topLeft]} />
+          <View style={[styles.corner, styles.topRight]} />
+          <View style={[styles.corner, styles.bottomLeft]} />
+          <View style={[styles.corner, styles.bottomRight]} />
+        </Pressable>
 
-            {/* Animated chakra divider */}
-            <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
+        {/* <Pressable
+          onHoverIn={() => setHovered(true)}
+          onHoverOut={() => setHovered(false)}
+          onPress={() => router.replace("/dailytraining")}
+          style={({ pressed }) => [
+            styles.rpgButton,
+            {
+              opacity: pressed ? 0.65 : hovered ? 0.8 : 1,
+              transform: [{ scale: pressed ? 0.96 : 1 }],
+            },
+          ]}
+        >
+          <View style={styles.buttonInner}>
+            <Text style={styles.rpgButtonText}>
+              FASTRACK TO DAILY TRAINING
+            </Text>
+          </View>
 
-
-            <View style={styles.dividerLine} />
-        </View>
-
-
-            
-            {/* We want to add interactability for the button */}
-            <Pressable
-            onHoverIn={() => setHovered(true)}
-            onHoverOut={() => setHovered(false)}
-            onPress={() => router.replace('/onboarding')}
-            style={({ pressed }) => [
-                styles.rpgButton,
-                {
-                opacity: pressed ? 0.65 : hovered ? 0.8 : 1,
-                transform: [{ scale: pressed ? 0.96 : 1 }],
-                },
-            ]}
-            >
-            <View style={styles.buttonInner}>
-                <Text style={styles.rpgButtonText}>
-                BEGIN JOURNEY
-                </Text>
-            </View>
-
-            {/* gold corners */}
-            <View style={[styles.corner, styles.topLeft]} />
-            <View style={[styles.corner, styles.topRight]} />
-            <View style={[styles.corner, styles.bottomLeft]} />
-            <View style={[styles.corner, styles.bottomRight]} />
-            </Pressable>
-
-            <Pressable
-            onHoverIn={() => setHovered(true)}
-            onHoverOut={() => setHovered(false)}
-            onPress={() => router.replace('/dailytraining')}
-            style={({ pressed }) => [
-                styles.rpgButton,
-                {
-                opacity: pressed ? 0.65 : hovered ? 0.8 : 1,
-                transform: [{ scale: pressed ? 0.96 : 1 }],
-                },
-            ]}
-            >
-            <View style={styles.buttonInner}>
-                <Text style={styles.rpgButtonText}>
-                FASTRACK TO DAILY TRAINING
-                </Text>
-            </View>
-
-            {/* gold corners */}
-            <View style={[styles.corner, styles.topLeft]} />
-            <View style={[styles.corner, styles.topRight]} />
-            <View style={[styles.corner, styles.bottomLeft]} />
-            <View style={[styles.corner, styles.bottomRight]} />
-            </Pressable>
-
-        </View>
-        </View>
+          
+          <View style={[styles.corner, styles.topLeft]} />
+          <View style={[styles.corner, styles.topRight]} />
+          <View style={[styles.corner, styles.bottomLeft]} />
+          <View style={[styles.corner, styles.bottomRight]} />
+        </Pressable> */}
+      </View>
+    </View>
   );
 }
-
 
 const styles = StyleSheet.create({
   background: {
@@ -118,18 +111,19 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: theme.overlay,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     paddingHorizontal: 24,
     paddingBottom: 90,
   },
+
   subtitle: {
     fontSize: 16,
     color: theme.mutedText,
-    textAlign: 'center',
+    textAlign: "center",
     marginBottom: 28,
-    lineHeight: 24
-    // fontFamily:'Times New Roman'
+    lineHeight: 24,
+    // fontFamily: "Times New Roman"
   },
 
   rpgTitle: {
@@ -201,10 +195,25 @@ const styles = StyleSheet.create({
     borderColor: theme.cornerBorder,
   },
 
-  topLeft: { top: -3, left: -3 },
-  topRight: { top: -3, right: -3 },
-  bottomLeft: { bottom: -3, left: -3 },
-  bottomRight: { bottom: -3, right: -3 },
+  topLeft: {
+    top: -3,
+    left: -3,
+  },
+
+  topRight: {
+    top: -3,
+    right: -3,
+  },
+
+  bottomLeft: {
+    bottom: -3,
+    left: -3,
+  },
+
+  bottomRight: {
+    bottom: -3,
+    right: -3,
+  },
 
   titleBox: {
     backgroundColor: theme.panelOverlay,
@@ -215,8 +224,3 @@ const styles = StyleSheet.create({
     marginBottom: 25,
   },
 });
-
-
-
-
-
