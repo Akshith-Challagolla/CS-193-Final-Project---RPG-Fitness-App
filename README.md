@@ -226,4 +226,4 @@ Looking at the original Eisenhower Matrix, some of these features changed throug
 
 ## Note to Grader
 
-Hey! I hope you like the project, it was inspired by a lot of the games I love to play and I want to continue working on it in the future. Some notes: An AGENT.md file is included as an initial commit almost 3 weeks ago, rest assured no explicit agentic coding/AI was used to code the project other than learning the different tools within the tech stack I needed to implement the features I wanted. Expo tends to create an AGENT.md file when creating a new expo project with boilerplate(which I did):  Command used:`create-expo-app`. 
+Hey! I hope you like the project, it was inspired by a lot of the games I love to play and I want to continue working on it in the future. Some notes: An AGENTS.md file is included as an initial commit almost 3 weeks ago, rest assured no explicit agentic coding/AI was used to code the project other than learning the different tools within the tech stack I needed to implement the features I wanted. Expo tends to create an AGENT.md file when creating a new expo project with boilerplate(which I did):  Command used:`create-expo-app`. 
