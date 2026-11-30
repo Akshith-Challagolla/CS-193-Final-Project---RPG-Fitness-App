@@ -36,3 +36,5 @@ export const characters = [
     customizable: false,
   },
 ];
+
+//Character Data Ref: https://react.dev/learn/updating-arrays-in-state

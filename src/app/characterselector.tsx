@@ -159,8 +159,6 @@ export default function CharacterSelector() {
         onPress={() => router.replace('/dailytraining')}
           // Future ref: save the selected race and slider values.
           // Then navigate to the next character creation step here. For now, we go to next app screen
-
-        
       >
         <Text style={styles.continueText}>
           CONTINUE

@@ -7,7 +7,7 @@ export async function initializeDatabase(db: SQLiteDatabase) {
   await db.execAsync(
     //The async keyword allows the function to perform asynchronous operations. 
     //await means the code waits for the database operation to complete before continuing.
-
+    //https://docs.expo.dev/versions/latest/sdk/sqlite/ (future ref)
     //Store each of the five question answers as text.
 
     `

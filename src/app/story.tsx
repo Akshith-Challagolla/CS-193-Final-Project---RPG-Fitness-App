@@ -12,7 +12,7 @@ import {
 
 import { theme } from "../styles/theme";
 
-// Every item is revealed individually when the user taps
+// Before, I made it so every item is revealed from an invisible button but I think tapping anywhere individually when the user taps is a better approach
 type StoryItem =
   | { type: "text"; text: string }
   | { type: "image"; image: number };
@@ -210,7 +210,7 @@ const pages: StoryItem[][] = [
   ],
 ];
 
-// Each newly revealed item fades in independently
+// each newly revealed item fades in independently
 function StoryElement({ item }: { item: StoryItem }) {
   const opacity = useRef(new Animated.Value(0)).current;
 
@@ -251,20 +251,21 @@ export default function Story() {
   const currentPage = pages[pageIndex];
 
   const handleTap = () => {
-    // Reveal the next image or paragraph
+    // then reveal the next image or paragraph
     if (visibleCount < currentPage.length) {
       setVisibleCount((previous) => previous + 1);
       return;
     }
 
-    // Move to the next page
+    // next page movement setVisibleCount(1) instead of 0 because we want the rest of the stuff to fade in each time the user clicks instead of being left with
+    // a blank page
     if (pageIndex < pages.length - 1) {
       setPageIndex((previous) => previous + 1);
       setVisibleCount(1);
       return;
     }
 
-    // Story is complete
+    // finally story is complete and you move on to the character selector after the final tap
     router.replace("/characterselector");
   };
 
@@ -344,3 +345,6 @@ const styles = StyleSheet.create({
     textAlign: "left",
   },
 });
+
+
+//Ref: https://reactnative.dev/docs/animated
